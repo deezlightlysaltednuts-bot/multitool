@@ -1932,17 +1932,19 @@ registerCommand('bt_send', 'Send keystrokes over BT HID (Android Only)', (args) 
     } else printToTerminal('ERROR: Native Android Bridge not found.');
 });
 
-registerCommand('cloud_update', 'Set cloud URL for instant updates', (args) => {
-    if(args.length < 1) return printToTerminal('Usage: cloud_update <url> | cloud_update off');
+const DEFAULT_CLOUD_URL = 'https://deezlightlysaltednuts-bot.github.io/multitool/';
+registerCommand('cloud_update', 'Switch to cloud version (auto-updates from GitHub)', (args) => {
     if(args[0] === 'off') {
         localStorage.removeItem('CloudUrl');
         printToTerminal('Cloud updates disabled. Reloading local app...');
         setTimeout(() => location.reload(), 1000);
-    } else {
-        localStorage.setItem('CloudUrl', args[0]);
-        printToTerminal('Cloud update URL set! Redirecting to cloud app...');
-        setTimeout(() => window.location.href = args[0], 1000);
+        return;
     }
+    const url = args[0] || DEFAULT_CLOUD_URL;
+    localStorage.setItem('CloudUrl', url);
+    printToTerminal(`Cloud URL set to: ${url}`);
+    printToTerminal('Redirecting to cloud app...');
+    setTimeout(() => window.location.href = url, 1000);
 });
 
 
@@ -1957,40 +1959,78 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const input = document.getElementById('terminal-input');
+
+    function runCommand(val) {
+        val = val.trim();
+        if (!val) return;
+        history.push(val);
+        historyIndex = history.length;
+        printToTerminal(`guest@ipad:~$ ${val}`);
+        const parts = val.split(' ');
+        const cmd = parts[0].toLowerCase();
+        const args = parts.slice(1);
+        if (commands[cmd]) {
+            try { commands[cmd].fn(args); } catch(err) { printToTerminal(`Error: ${err.message}`); }
+        } else { printToTerminal(`Command not found: ${cmd}`); }
+        const out = document.getElementById('terminal-output');
+        out.scrollTop = out.scrollHeight;
+    }
+
+    // Input keydown handler
     input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
-            const val = input.value.trim();
-            if (val) {
-                history.push(val);
-                historyIndex = history.length;
-                printToTerminal(`guest@ipad:~$ ${val}`);
-                
-                const parts = val.split(' ');
-                const cmd = parts[0].toLowerCase();
-                const args = parts.slice(1);
-                
-                if (commands[cmd]) {
-                    try { commands[cmd].fn(args); } catch(err) { printToTerminal(`Error: ${err.message}`); }
-                } else { printToTerminal(`Command not found: ${cmd}`); }
-            }
+            runCommand(input.value);
             input.value = '';
-            const out = document.getElementById('terminal-output');
-            out.scrollTop = out.scrollHeight;
         } else if (e.key === 'ArrowUp') {
             if (historyIndex > 0) { historyIndex--; input.value = history[historyIndex]; }
+            e.preventDefault();
         } else if (e.key === 'ArrowDown') {
-            if (historyIndex < history.length - 1) { historyIndex++; input.value = history[historyIndex]; } 
+            if (historyIndex < history.length - 1) { historyIndex++; input.value = history[historyIndex]; }
             else { historyIndex = history.length; input.value = ''; }
+            e.preventDefault();
         }
     });
 
-    document.getElementById('terminal-view').addEventListener('click', () => {
-        if(document.getElementById('terminal-view').classList.contains('active')) {
-            document.getElementById('terminal-input').focus();
+    // Global keydown: redirect any typing to terminal input when terminal is active
+    document.addEventListener('keydown', (e) => {
+        const terminalActive = document.getElementById('terminal-view').classList.contains('active');
+        if (!terminalActive) return;
+
+        // Don't steal focus from the input itself or location modal inputs
+        const tag = document.activeElement ? document.activeElement.tagName : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+        // Redirect printable keys and Enter/Backspace to the input
+        if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') {
+            input.focus();
+            if (e.key === 'Enter') {
+                runCommand(input.value);
+                input.value = '';
+                e.preventDefault();
+            }
         }
     });
+
+    // Keep input focused whenever terminal view is active (handles PC click-away)
+    document.getElementById('terminal-view').addEventListener('click', (e) => {
+        if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'A') {
+            input.focus();
+        }
+    });
+
+    // Focus input on terminal view switch
+    const _origSwitchView = window.switchView;
+    if (typeof switchView === 'function') {
+        const _orig = switchView;
+        window.switchView = function(viewId) {
+            _orig(viewId);
+            if (viewId === 'terminal-view') setTimeout(() => input.focus(), 50);
+        };
+    }
 });
+
 
 </script>
 </body>
 </html>
+
